@@ -2,6 +2,8 @@
 
 Official MIT-licensed multi-client agent plugin for [KeepPeek](https://github.com/xnorpx/keeppeek), a local-first network video recorder (NVR) and WebRTC media gateway.
 
+KeepPeek distributes this plugin directly from GitHub. You do not need any third-party marketplace listing to install or update it.
+
 ## What this plugin provides
 
 - **MCP server (`keeppeek`):** Connects your AI client to the local `keeppeek mcp` stdio bridge (38 MCP tools and 3 read-only resources).
@@ -15,7 +17,9 @@ Official MIT-licensed multi-client agent plugin for [KeepPeek](https://github.co
 
 KeepPeek disables MCP writes, hardware writes, snapshots, and camera debugging by default. Even without `--read-only`, write tools stay blocked until a human Administrator explicitly enables them in `config.toml`. See the [KeepPeek MCP guide](https://xnorpx.github.io/keeppeek/mcp.html).
 
-## Install
+## Install directly from GitHub
+
+Every supported client installs this plugin directly from `https://github.com/xnorpx/keeppeek-agent-plugin`:
 
 ### Antigravity
 
@@ -27,7 +31,7 @@ agy plugin install https://github.com/xnorpx/keeppeek-agent-plugin
 
 ### Claude Code
 
-Add the KeepPeek marketplace and install the plugin:
+Add the Git repository as a marketplace and install the plugin:
 
 ```text
 /plugin marketplace add xnorpx/keeppeek-agent-plugin
@@ -48,7 +52,7 @@ Add `xnorpx/keeppeek-agent-plugin` from Cursor's plugin marketplace settings, or
 
 ### VS Code / GitHub Copilot CLI
 
-Register the marketplace and install the plugin:
+Register this repository as a marketplace and install the plugin:
 
 ```sh
 copilot plugin marketplace add xnorpx/keeppeek-agent-plugin
@@ -67,24 +71,56 @@ gemini extensions install https://github.com/xnorpx/keeppeek-agent-plugin
 
 By default, the plugin runs `keeppeek mcp`, which targets your local KeepPeek server (`config.toml` or `http://127.0.0.1:8081`). To target a remote HTTPS KeepPeek server or enforce a client-side read-only lock, configure your client's MCP server entry with `--server`, `--credential-file` (or `KEEPPEEK_ACCESS_KEY`), and `--read-only`. Never hardcode access keys or camera passwords in repository files or chat.
 
-## Source of truth and daily sync
+## Architecture and maintenance process
 
-Do not edit files under `skills/` in this repository.
+This repository separates multi-client packaging from skill authoring so skills never fork or drift across repositories:
 
-The canonical source of truth for `keeppeek-mcp` and `keeppeek-camera-debug` lives in [`xnorpx/keeppeek/.agents/skills/`](https://github.com/xnorpx/keeppeek/tree/main/.agents/skills) under the MIT License. The [Sync MIT Skills](.github/workflows/sync-skills.yml) workflow pulls both skills from `xnorpx/keeppeek` (`main`) once per day. It verifies each skill's MIT `LICENSE` and frontmatter, validates every provider manifest, and commits updates only when upstream skills change.
+- **Skill source of truth (`xnorpx/keeppeek`):** Both canonical skills live in [`xnorpx/keeppeek/.agents/skills/keeppeek-mcp/`](https://github.com/xnorpx/keeppeek/tree/main/.agents/skills/keeppeek-mcp) and [`xnorpx/keeppeek/.agents/skills/keeppeek-camera-debug/`](https://github.com/xnorpx/keeppeek/tree/main/.agents/skills/keeppeek-camera-debug). Each folder carries an MIT `LICENSE` file and `license: MIT` frontmatter.
+- **Client packaging (`xnorpx/keeppeek-agent-plugin`):** This repository stores client manifests, self-hosted marketplace catalogs, MCP server configs, and branding assets. Do not edit files under `skills/` here.
+- **Isolated provider manifests:** Do not add a root `plugin.json`. Keeping `.antigravity-plugin/plugin.json` separate from `.github/plugin/plugin.json` avoids conflicts between Antigravity fields (`displayName`, `logo`, `suggestedPrompts`) and Agent Plugins 1.0 (`additionalProperties: false`).
 
-Open pull requests for skill content changes against [`xnorpx/keeppeek`](https://github.com/xnorpx/keeppeek). Open pull requests for provider manifests, marketplace metadata, or branding assets against this repository.
+### Repository layout
 
-## Local validation
+| Path | Role |
+| --- | --- |
+| `skills/` | Auto-synced daily from `xnorpx/keeppeek/.agents/skills/` (read-only mirror) |
+| `.antigravity-plugin/plugin.json`, `mcp_config.json` | Antigravity plugin manifest and MCP config |
+| `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json` | Claude Code plugin manifest, Git marketplace, and MCP config |
+| `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `.mcp.json` | OpenAI Codex plugin manifest, Git marketplace, and MCP config |
+| `.cursor-plugin/plugin.json`, `.cursor-plugin/marketplace.json`, `.mcp.json` | Cursor plugin manifest, Git marketplace, and MCP config |
+| `.github/plugin/plugin.json`, `.github/plugin/marketplace.json`, `mcp.json` | VS Code and GitHub Copilot plugin manifest, Git marketplace, and Agent Plugins 1.0 MCP config |
+| `gemini-extension.json` | Gemini CLI extension manifest (Gemini CLI discovers `skills/` automatically) |
+| `assets/logo.svg` | Shared square dual-theme KeepPeek SVG icon |
+| `scripts/sync_skills.py`, `scripts/validate_plugin.py` | Dependency-free Python 3.12 sync and validation scripts |
 
-Requires Python 3.12+ (standard library only, no third-party packages):
+### Daily automated sync
+
+The [Sync MIT Skills from KeepPeek](.github/workflows/sync-skills.yml) workflow runs once per day at `06:17 UTC` and on manual dispatch:
+
+1. Sparse-checkouts only `.agents/skills/keeppeek-mcp` and `.agents/skills/keeppeek-camera-debug` from `xnorpx/keeppeek` (`main` by default).
+2. Runs `scripts/sync_skills.py`, which enforces strict MIT `LICENSE` verification, `license: MIT` frontmatter, file/size bounds, symlink rejection, LF line endings, and atomic directory replacement with rollback.
+3. Runs `scripts/validate_plugin.py` and `tests/test_scripts.py` to check every client manifest, path reference, SVG bound, and secret scan.
+4. Commits and pushes to `main` with the upstream commit SHA only when files under `skills/` changed.
+
+To trigger a sync immediately after merging a skill change in `xnorpx/keeppeek`:
+
+```sh
+gh workflow run sync-skills.yml --repo xnorpx/keeppeek-agent-plugin
+```
+
+You can also pass `-f upstream_ref=<branch-or-sha>` to test a branch or commit before merging.
+
+### Updating skills or client manifests
+
+- **To change skill instructions:** Open a pull request against [`xnorpx/keeppeek`](https://github.com/xnorpx/keeppeek) editing `.agents/skills/keeppeek-mcp/SKILL.md` or `.agents/skills/keeppeek-camera-debug/SKILL.md`. After it merges to `main`, the daily workflow pulls the update automatically.
+- **To change client manifests, MCP config, logo, or version:** Edit the files in this repository and keep `version` identical across all manifests. Check the repository locally with Python 3.12+ (standard library only):
 
 ```sh
 python scripts/validate_plugin.py
 python -m unittest discover -s tests -v
 ```
 
-To sync manually from a local `xnorpx/keeppeek` checkout:
+To run a local sync against a sibling `xnorpx/keeppeek` checkout:
 
 ```sh
 python scripts/sync_skills.py --upstream-dir ../keeppeek --dest-dir skills
