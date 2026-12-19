@@ -1,0 +1,20 @@
+{
+  "name": "keeppeek",
+  "displayName": "KeepPeek",
+  "version": "0.1.0",
+  "description": "Operate KeepPeek local-first NVR over MCP: inspect recorder health and logs, onboard cameras with zero plaintext passwords, preview audited configuration diffs, and capture protocol diagnostics.",
+  "author": {
+    "name": "KeepPeek Contributors",
+    "url": "https://github.com/xnorpx/keeppeek"
+  },
+  "publisher": "KeepPeek",
+  "homepage": "https://xnorpx.github.io/keeppeek/mcp.html",
+  "repository": "https://github.com/xnorpx/keeppeek-agent-plugin",
+  "license": "MIT",
+  "logo": "assets/logo.svg",
+  "keywords": ["keeppeek", "nvr", "cameras", "rtsp", "onvif", "mcp"],
+  "category": "developer-tools",
+  "tags": ["nvr", "cameras", "mcp", "self-hosted"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

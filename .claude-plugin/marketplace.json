@@ -1,0 +1,22 @@
+{
+  "name": "keeppeek",
+  "owner": {
+    "name": "KeepPeek Contributors",
+    "url": "https://github.com/xnorpx/keeppeek"
+  },
+  "description": "Official KeepPeek agent plugin marketplace for KeepPeek MCP setup, zero-plaintext camera onboarding, and protocol debugging.",
+  "plugins": [
+    {
+      "name": "keeppeek",
+      "source": "./",
+      "description": "Operate KeepPeek local-first NVR over MCP: inspect recorder health and logs, onboard cameras with zero plaintext passwords, preview audited configuration diffs, and capture protocol diagnostics.",
+      "version": "0.1.0",
+      "author": {
+        "name": "KeepPeek Contributors",
+        "url": "https://github.com/xnorpx/keeppeek"
+      },
+      "homepage": "https://xnorpx.github.io/keeppeek/mcp.html",
+      "category": "developer-tools"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "keeppeek",
+  "interface": {
+    "displayName": "KeepPeek"
+  },
+  "plugins": [
+    {
+      "name": "keeppeek",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "keeppeek",
+  "version": "0.1.0",
+  "description": "Operate KeepPeek local-first NVR over MCP: inspect recorder health and logs, onboard cameras with zero plaintext passwords, preview audited configuration diffs, and capture protocol diagnostics.",
+  "mcpServers": {
+    "keeppeek": {
+      "command": "keeppeek",
+      "args": ["mcp"]
+    }
+  }
+}

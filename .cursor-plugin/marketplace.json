@@ -1,0 +1,13 @@
+{
+  "name": "keeppeek",
+  "owner": {
+    "name": "KeepPeek Contributors"
+  },
+  "plugins": [
+    {
+      "name": "keeppeek",
+      "source": "./",
+      "description": "Operate KeepPeek local-first NVR over MCP: inspect recorder health and logs, onboard cameras with zero plaintext passwords, preview audited configuration diffs, and capture protocol diagnostics."
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+name: Sync MIT Skills from KeepPeek
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Branch, tag, or commit SHA in xnorpx/keeppeek to sync from"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-skills
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Pull MIT skills from xnorpx/keeppeek
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Validate upstream ref input
+        id: ref
+        shell: bash
+        env:
+          RAW_REF: ${{ inputs.upstream_ref || 'main' }}
+        run: |
+          if [[ ! "$RAW_REF" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] \
+            || [[ "$RAW_REF" == *".."* ]] \
+            || [[ "$RAW_REF" == *"//"* ]] \
+            || [[ "$RAW_REF" == /* ]] \
+            || [[ "$RAW_REF" == */ ]] \
+            || [[ "$RAW_REF" == -* ]] \
+            || [[ "$RAW_REF" == *. ]] \
+            || [[ "$RAW_REF" == *.lock ]] \
+            || [[ "$RAW_REF" == refs/pull/* ]]; then
+            echo "Invalid upstream_ref: $RAW_REF" >&2
+            exit 1
+          fi
+          printf 'value=%s\n' "$RAW_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout plugin repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Checkout canonical MIT skills from xnorpx/keeppeek
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: xnorpx/keeppeek
+          ref: ${{ steps.ref.outputs.value }}
+          path: .upstream-keeppeek
+          persist-credentials: false
+          sparse-checkout: |
+            .agents/skills/keeppeek-mcp
+            .agents/skills/keeppeek-camera-debug
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Sync MIT skills and verify manifests
+        id: sync
+        shell: bash
+        run: |
+          upstream_full_sha="$(git -C .upstream-keeppeek rev-parse HEAD)"
+          upstream_short_sha="$(git -C .upstream-keeppeek rev-parse --short=12 HEAD)"
+          printf 'full_sha=%s\n' "$upstream_full_sha" >> "$GITHUB_OUTPUT"
+          printf 'short_sha=%s\n' "$upstream_short_sha" >> "$GITHUB_OUTPUT"
+
+          python scripts/sync_skills.py --upstream-dir .upstream-keeppeek --dest-dir skills
+          rm -rf .upstream-keeppeek
+
+          python scripts/validate_plugin.py
+          python -m unittest discover -s tests -v
+
+          if [[ -n "$(git status --porcelain -- skills)" ]]; then
+            printf 'changed=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'changed=false\n' >> "$GITHUB_OUTPUT"
+            echo "Skills already match xnorpx/keeppeek@${upstream_short_sha}."
+          fi
+
+      - name: Commit and push updated skills
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        env:
+          FULL_SHA: ${{ steps.sync.outputs.full_sha }}
+          SHORT_SHA: ${{ steps.sync.outputs.short_sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- skills
+          git commit \
+            -m "chore(skills): sync MIT skills from xnorpx/keeppeek@${SHORT_SHA}" \
+            -m "Source: https://github.com/xnorpx/keeppeek/commit/${FULL_SHA}"
+          git push origin HEAD:main
