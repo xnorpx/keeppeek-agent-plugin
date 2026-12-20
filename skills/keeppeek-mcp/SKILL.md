@@ -73,15 +73,19 @@ enabled = true
 allow_writes = false
 allow_snapshots = false
 allow_camera_device_writes = false
+allow_data_management = false
+allow_destructive_data_writes = false
+data_camera_ids = []
 max_concurrent_requests = 4
 max_response_bytes = 65536
 request_timeout_seconds = 15
 max_snapshot_bytes = 262144
 max_snapshot_dimension = 1280
 snapshot_min_interval_seconds = 5
+max_timeline_sample_frames = 8
 ```
 
-- Keep `allow_writes = false`, `allow_snapshots = false`, and `allow_camera_device_writes = false` until the operator explicitly requests those capabilities.
+- Keep `allow_writes = false`, `allow_snapshots = false`, `allow_camera_device_writes = false`, `allow_data_management = false`, and `allow_destructive_data_writes = false` until the operator explicitly requests those capabilities. Human Administrators can toggle `allow_data_management` and `allow_destructive_data_writes` live in **Settings > Integrations > MCP server**.
 - For remote access, keep `[access].require_secure_remote = true` and place KeepPeek behind a trusted HTTPS reverse proxy (`[access].trusted_proxies`) or a private VPN.
 - Authenticate HTTP requests with `Authorization: Bearer <key>`. Never place access keys in query parameters.
 - Browser `Origin` headers are rejected unless explicitly listed in `[direct_card].allowed_origins`, and any request carrying an `Origin` header requires `Authorization: Bearer <key>` even on local networks. Non-browser clients omit `Origin`, and unauthenticated local requests must use `localhost` or an IP literal `Host` header to block DNS rebinding.
@@ -269,12 +273,22 @@ Inspect PTZ capabilities/presets (`status`, `list_presets`) or drive PTZ movemen
 }
 ```
 
-Update runtime storage retention (`update_runtime_configuration`):
+Update runtime storage and `[storage.retention]` rules (`update_runtime_configuration`):
 
 ```json
 {
   "expected_configuration_revision": "<revision-from-get_runtime_configuration>",
-  "storage": { "short_term_secs": 30, "long_term_max_gb": 500 }
+  "storage": {
+    "short_term_secs": 30,
+    "long_term_max_gb": 500,
+    "retention": {
+      "default": {
+        "continuous_days": 7,
+        "motion_days": 14,
+        "events": { "person": 30 }
+      }
+    }
+  }
 }
 ```
 
@@ -332,20 +346,26 @@ Use read-only diagnostic tools in order from broad health to specific evidence:
    - `INFO`: `info,keeppeek=info` (or default `info,keeppeek=debug`)
    - `DEBUG`: `info,keeppeek=debug,retina=debug,reo_proto=debug,onvif=debug`
    - `TRACE`: `retina=trace,reo_proto=trace,onvif=trace,keeppeek::rtsp=trace,keeppeek::reolink=trace,keeppeek::isapi=trace,keeppeek::cameras=trace,keeppeek::camera_events=trace,keeppeek::media_time=trace,keeppeek::storage::medium_term=trace`
-3. Call `get_recording_coverage` to check recorded segments and gaps for authorized cameras over a bounded time window.
-4. Call `search_events` to query stored events with a bounded `limit` (default 25, max 100) across authorized cameras.
-5. Call `get_storage_status` (Administrator) to inspect storage paths, disk usage, named volumes, archive destinations, and recording maintenance status.
-6. Call `get_notification_status`, `get_homekit_status`, and `manage_notification_rule` (`action: "list"`) (Administrator) to inspect notification rules, cloud push status, MQTT delivery health, and Apple HomeKit Bonjour/accessory status without exposing secrets.
-7. Call `get_camera_device_settings` (Administrator) to verify on-camera encoder, imaging, lighting, motion, OSD, time, or PTZ configuration when stream quality or alerts look wrong.
-8. Call `get_camera_snapshot` only when visual verification is needed and `[mcp].allow_snapshots = true`:
-   - Requires camera view permission and respects `snapshot_min_interval_seconds` per camera.
-   - Privacy is fail-closed: KeepPeek refuses capture if a `[privacy]` schedule or runtime profile override is active or cannot be verified.
-   - Frames are bounded-decoded, downscaled to `max_snapshot_dimension`, and JPEG-encoded within `max_snapshot_bytes`. KeepPeek does not apply server-side pixel masks; only camera-side (hardware) privacy masks already rendered by the camera appear in the frame.
-9. For deep protocol or bitstream debugging (decrypted PCAPNG captures, raw H.264/H.265/audio elementary streams, capture-correlated `traces.jsonl` with RAII `trace_filter` boost, remote `keeppeek mcp pull-capture` / chunked `read_artifact` downloads, transport comparisons, sanitized offline `ReplayCameraServer` fixtures via `camera_debugging`, and the `keeppeek-supervisor update --channel local` live binary hot-swap loop), switch to the bundled [`keeppeek-camera-debug`](../keeppeek-camera-debug/SKILL.md) skill (`keeppeek mcp skill camera-debug`). It requires explicit `[mcp].allow_camera_debugging = true` opt-in.
+3. Call `get_recording_coverage` to inspect recorded segments and gaps for authorized cameras over a bounded time window (`page_token` paginates additional cameras). Call `list_recording_segments` to inspect segment sizes, finalized/pinned/archive state, and optional codec metadata.
+4. Call `search_events` to query stored events with structured filters (`object_classes`, `event_types`, `zones`, `origins`, `min_confidence`, `confidence_bands`, `image_filter`, `workflow`, `search_field`, `include_payload`) and HMAC-sealed `page_token` pagination. The default `limit` is 25 (max 100). Call `get_activity_summary` for hourly, daily, or weekly counts, breakdowns, and period comparisons. Call `list_saved_searches` (and `manage_saved_searches` when `[mcp].allow_data_management = true`) to manage saved search expressions.
+5. Call `get_timeline_frame` or `sample_timeline_frames` when `[mcp].allow_snapshots = true` to inspect recorded `main` or `sub` frames with fail-closed privacy enforcement.
+6. Call `list_exports` and `get_export_status` to inspect owned exports. When `[mcp].allow_data_management = true`, use `create_clip_export`, `create_timelapse_export`, `cancel_export`, `delete_export`, and `keeppeek mcp --server <URL> pull-export <EXPORT_ID> --output <PATH>` to create and download SHA-256-verified MP4 clips or timelapses.
+7. Use `manage_event_bookmarks` (`action: "list"`) and `manage_retention_pins` (`action: "list"`) to inspect shared event bookmarks and protected recording windows. When `[mcp].allow_data_management = true` and within `data_camera_ids`, use `triage_events` (1 to 128 events with `expected_revision`), `manage_event_bookmarks` (`set`/`delete`), and `manage_retention_pins` (`create`/`delete`).
+8. For irreversible recording or event history deletion (only when `[mcp].allow_destructive_data_writes = true`, within `data_camera_ids`, and explicitly confirmed by an Administrator), follow the two-step workflow:
+   - Recordings: call `preview_recording_deletion`, review the scope, byte size, and `confirmation_text` with the operator, then call `confirm_recording_deletion` with `job_id`, `confirmation_nonce`, `confirmation_text`, and `expected_revision`. Track progress with `get_maintenance_job` and `list_maintenance_jobs`, or cancel with `cancel_maintenance_job`.
+   - Event history: call `preview_event_deletion` (capped at 1,000 events per wave; always excludes retention-pinned events and excludes active bookmarks unless `include_bookmarked: true`), review the counts, `skipped_pinned_count`, `skipped_bookmarked_count`, and `confirmation_text` with the operator, then call `confirm_event_deletion` with `plan_id`, `confirmation_nonce`, `confirmation_text`, and `expected_revision`. Repeat waves when `has_more` is `true`.
+9. Call `get_storage_status` (Administrator) to inspect storage paths, disk usage, named volumes, archive destinations, and recording maintenance status.
+10. Call `get_notification_status`, `get_homekit_status`, and `manage_notification_rule` (`action: "list"`) (Administrator) to inspect notification rules, cloud push status, MQTT delivery health, and Apple HomeKit Bonjour/accessory status without exposing secrets.
+11. Call `get_camera_device_settings` (Administrator) to verify on-camera encoder, imaging, lighting, motion, OSD, time, or PTZ configuration when stream quality or alerts look wrong.
+12. Call `get_camera_snapshot` only when visual verification is needed and `[mcp].allow_snapshots = true`:
+    - Requires camera view permission and respects `snapshot_min_interval_seconds` per camera.
+    - Privacy is fail-closed: KeepPeek refuses capture if a `[privacy]` schedule or runtime profile override is active or cannot be verified.
+    - Frames are bounded-decoded, downscaled to `max_snapshot_dimension`, and JPEG-encoded within `max_snapshot_bytes`. KeepPeek does not apply server-side pixel masks; only camera-side (hardware) privacy masks already rendered by the camera appear in the frame.
+13. For deep protocol or bitstream debugging (decrypted PCAPNG captures, raw H.264/H.265/audio elementary streams, capture-correlated `traces.jsonl` with RAII `trace_filter` boost, remote `keeppeek mcp pull-capture` / chunked `read_artifact` downloads, transport comparisons, sanitized offline `ReplayCameraServer` fixtures via `camera_debugging`, and the `keeppeek-supervisor update --channel local` live binary hot-swap loop), switch to the bundled [`keeppeek-camera-debug`](../keeppeek-camera-debug/SKILL.md) skill (`keeppeek mcp skill camera-debug`). It requires explicit `[mcp].allow_camera_debugging = true` opt-in.
 
 ## 7. Strict Safety Rules
 
-- **Never bypass security gates:** Do not try to work around `[mcp].allow_writes = false`, `[mcp].allow_camera_device_writes = false`, `--read-only`, `[mcp].allow_snapshots = false`, RBAC roles, camera grants, or fail-closed privacy checks.
+- **Never bypass security gates:** Never try to bypass `[mcp]` opt-in flags (`allow_writes`, `allow_camera_device_writes`, `allow_data_management`, `allow_destructive_data_writes`, `allow_snapshots`), `data_camera_ids`, `--read-only`, RBAC roles, camera grants, or fail-closed privacy checks.
 - **Turn off MCP when finished if requested (`disable_mcp_access`):** When an Administrator task is complete (or the operator asks to lock down MCP), call `disable_mcp_access` with `{ "confirm": true, "reason": "..." }`. This works even when `[mcp].allow_writes = false` (blocked only under `--read-only`), persists `[mcp].enabled = false`, and immediately rejects new `/mcp` and `/mcp/secret-entry` requests with `404` live (already in-flight `/mcp` calls complete within `request_timeout_seconds`). Never assume you can re-enable MCP or silence the 7-day enabled warning yourself — both strictly require a human Administrator.
 - **Never ask for or pass raw credentials:** Never ask the operator for raw passwords in chat, never pass raw secrets to MCP tools or `keeppeek secret set` CLI arguments, never echo secrets or access keys in responses or logs, and never write resolved secrets into `config.toml` or camera templates.
 - **Never attempt excluded device operations:** Never ask `update_camera_device_settings` to upload firmware, factory-reset, reboot, change passwords/users, or reassign camera IP/network/ports.
