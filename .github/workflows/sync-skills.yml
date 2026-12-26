@@ -21,6 +21,13 @@ concurrency:
 jobs:
   sync:
     name: Pull MIT skills from xnorpx/keeppeek
+    if: >-
+      github.repository == 'xnorpx/keeppeek-agent-plugin' &&
+      ((github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        github.actor == 'xnorpx' &&
+        github.triggering_actor == 'xnorpx'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
