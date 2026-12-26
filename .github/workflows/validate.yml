@@ -10,12 +10,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: validate-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: validate-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
     name: Validate manifests and MIT skills
+    if: >-
+      github.repository == 'xnorpx/keeppeek-agent-plugin' &&
+      ((github.actor == 'xnorpx' && github.triggering_actor == 'xnorpx') ||
+       (github.event_name == 'pull_request' &&
+        github.actor == 'dependabot[bot]' &&
+        (github.triggering_actor == 'dependabot[bot]' || github.triggering_actor == 'xnorpx') &&
+        github.event.pull_request.user.login == 'dependabot[bot]')) &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'xnorpx/keeppeek-agent-plugin')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

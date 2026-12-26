@@ -263,6 +263,51 @@ class SyncAndValidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "version mismatch"):
                 validate_plugin.validate_repository(copy_root)
 
+    def test_github_workflows_enforce_sha_pinning_permissions_and_actor_gates(
+        self,
+    ) -> None:
+        import re
+
+        workflows = sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
+        self.assertGreaterEqual(len(workflows), 4)
+        sha_pin = re.compile(r"^\s*-?\s*uses:\s*[^@\s]+@[0-9a-f]{40}(?:\s+#.*)?$")
+        any_uses = re.compile(r"^\s*-?\s*uses:\s*(.+)$")
+        for workflow in workflows:
+            text = workflow.read_text(encoding="utf-8")
+            self.assertIn(
+                "permissions:\n  contents: read",
+                text,
+                f"{workflow.name} must declare read-only top-level permissions",
+            )
+            self.assertIn(
+                "github.repository == 'xnorpx/keeppeek-agent-plugin'",
+                text,
+                f"{workflow.name} must pin repository",
+            )
+            self.assertIn(
+                "github.actor == 'xnorpx'",
+                text,
+                f"{workflow.name} must pin actor",
+            )
+            self.assertIn(
+                "github.triggering_actor == 'xnorpx'",
+                text,
+                f"{workflow.name} must pin triggering_actor",
+            )
+            if "pull_request:" in text:
+                self.assertIn(
+                    "github.event.pull_request.head.repo.full_name == 'xnorpx/keeppeek-agent-plugin'",
+                    text,
+                    f"{workflow.name} must block fork pull requests",
+                )
+            for line in text.splitlines():
+                if any_uses.match(line):
+                    self.assertRegex(
+                        line,
+                        sha_pin,
+                        f"{workflow.name} has unpinned action: {line.strip()}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
